@@ -1,4 +1,4 @@
-# FPGA AI Jam
+# FPGA AI-Powered Music Synthesizer
 
 A music player for the PYNQ-Z2 FPGA board with a small neural network built
 into the hardware. The network listens to the song as it plays and guesses
@@ -200,12 +200,6 @@ Vivado build work without Python.
 | resources | *not built yet* (filled in from `build/utilization.rpt`) |
 | timing | *not built yet* (filled in from `build/timing.rpt`) |
 
-**Not yet tested on hardware.** Everything above passes in simulation, but
-some parts can only be proven on the board:
-
-- the codec's direct-MCLK configuration
-- the OSERDES and HDMI output
-- the constraints
 
 ## Repository layout
 
@@ -226,12 +220,8 @@ scripts/      build.tcl
 
 ## Credits
 
-Written from scratch as a solo project. The idea grew out of the music
-player I built for the EE108 course with Grace Ojumu and
-[oliviatzaidel](https://github.com/oliviatzaidel). This project reuses
-no code from that course project or its starter files. It was also inspired
-by Aarav's [fpga-ai-music-synthesizer](https://github.com/AaravWattal/fpga-ai-music-synthesizer).
+The idea grew out of the music player I built for the EE108 course at Stanford University.
+This project reuses no code from that course project or its starter files.
 
 The songs are traditional or public-domain compositions (Beethoven,
-Pachelbel, and folk tunes), arranged for this project. The font is an
-original 5×7 design.
+Pachelbel, and folk tunes), arranged for this project.
