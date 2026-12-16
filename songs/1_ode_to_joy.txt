@@ -1,0 +1,13 @@
+# Ode to Joy (Beethoven, 9th symphony, 1824) - public domain.
+# Arrangement: melody + two-note accompaniment. Durations in 16ths.
+title: ODE TO JOY
+bpm: 120
+key: C major
+melody: E4/4 E4/4 F4/4 G4/4 | G4/4 F4/4 E4/4 D4/4 | C4/4 C4/4 D4/4 E4/4 | E4/6 D4/2 D4/8
+melody: E4/4 E4/4 F4/4 G4/4 | G4/4 F4/4 E4/4 D4/4 | C4/4 C4/4 D4/4 E4/4 | D4/6 C4/2 C4/8
+melody: D4/4 D4/4 E4/4 C4/4 | D4/4 E4/2 F4/2 E4/4 C4/4 | D4/4 E4/2 F4/2 E4/4 D4/4 | C4/4 D4/4 G3/8
+melody: E4/4 E4/4 F4/4 G4/4 | G4/4 F4/4 E4/4 D4/4 | C4/4 C4/4 D4/4 E4/4 | D4/6 C4/2 C4/8
+accomp: [C3 G3]/16 | [G2 D3]/16 | [C3 G3]/16 | [G2 D3]/8 [G2 B2]/8
+accomp: [C3 G3]/16 | [G2 D3]/16 | [C3 G3]/16 | [G2 D3]/8 [C3 G3]/8
+accomp: [G2 D3]/16 | [G2 D3]/8 [C3 G3]/8 | [G2 D3]/8 [C3 E3]/8 | [C3 E3]/8 [G2 D3]/8
+accomp: [C3 G3]/16 | [G2 D3]/16 | [C3 G3]/16 | [G2 D3]/8 [C3 G3]/8

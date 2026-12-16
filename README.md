@@ -1,0 +1,237 @@
+# FPGA AI Jam
+
+A music player for the PYNQ-Z2 FPGA board with a small neural network built
+into the hardware. The network listens to the song as it plays and guesses
+each next note; its hit rate is shown live on an HDMI display. When the song
+ends, press a button and the **network keeps playing**: it composes the
+continuation note by note, in real time, at a temperature you choose with
+another button.
+
+Everything runs in plain Verilog on the FPGA fabric: synthesizer, echo,
+audio codec driver, HDMI video and the int8 network with its sampler.
+No processor, no soft core and no vendor IP blocks are used. The network is
+trained in PyTorch, quantized to int8, and checked to give **bit-identical
+results** to a Python reference model.
+
+![status](https://img.shields.io/badge/simulation-13%2F13%20passing-brightgreen) ![hardware](https://img.shields.io/badge/hardware-not%20yet%20tested-lightgrey)
+
+## What you see and hear
+
+```
+   FPGA AI JAM  -  ON-CHIP NOTE MODEL
+
+SONG 2  TWINKLE TWINKLE
+MODE  PLAYING            TEMP 0.6
+JAM ARMED                ECHO ON
+
+PREV  C4  E4  G4                       last three notes started
+NOW   C4      G4                       notes sounding on the 3 voices
+NEXT  D4                               next note of the song
+AI    D4    HITS  87%                  the network's guess, and its hit rate
+
+  ~~~~~~~~~~~~ live waveform ~~~~~~~~~~~~
+
+B0 PLAY B1 SONG B2 JAM B3 TEMP SW0 ECHO
+CODEC OK
+```
+
+| control | action |
+|---|---|
+| BTN0 | play / pause |
+| BTN1 | next song (4 songs) |
+| BTN2 | arm the AI jam: when the song ends, the network takes over. Pressed when stopped, it jams straight away. Pressed while jamming, it stops. |
+| BTN3 | temperature 0.0 / 0.6 / 0.9 / 1.3: from safe and repetitive to adventurous |
+| SW0, SW1 | echo on; long echo (150 ms or 300 ms) |
+| LEDs | playing, jamming, armed, codec ready; RGB: temperature, flash on each AI note |
+
+## How it works
+
+```mermaid
+flowchart LR
+    subgraph sys["100 MHz"]
+        BTN[buttons<br/>debounce] --> MODE[mode_ctrl]
+        MODE --> SEQ[sequencer]
+        ROM[(song ROM<br/>4 songs)] --> SEQ
+        SEQ -- "every note played" --> LM[note_lm<br/>int8 network<br/>+ sampler]
+        LM -- "prediction" --> SEQ
+        SEQ -- note on --> VOX[3 voices<br/>DDS + ADSR]
+        VOX --> FX[mix + echo]
+        FX --> I2S[i2s_out]
+        INIT[codec_init<br/>I2C] 
+        FX --> SCOPE[(scope<br/>buffer)]
+    end
+    subgraph pix["25 MHz"]
+        SCOPE --> VID[video_out<br/>text + waveform]
+        VID --> TMDS[TMDS 8b/10b<br/>+ serializers]
+    end
+    SEQ -. status, 2-flop sync .-> VID
+    I2S --> CODEC[ADAU1761<br/>codec]
+    INIT --> CODEC
+    TMDS --> HDMI[HDMI monitor]
+```
+
+**Songs** are short text files (`songs/*.txt`, public-domain tunes arranged
+for this project) with a melody and an accompaniment line. A tool merges them
+into events `(note, wait, duration)` measured in 16th-note ticks and writes
+the song ROM. Up to 3 notes can sound at once.
+
+**The network** (`ml/lm.py`, `rtl/ml/note_lm.v`) sees the last 8 events.
+Each event is three tokens: the interval from the previous note (±12
+semitones or "other"), the wait code and the duration code.
+
+- Layer 1 adds up the learned 32-wide embeddings of all 24 tokens (int8, a
+  different table for each position) and applies ReLU and a shift.
+- Layer 2 is 46 × 32 int8 weights with an int24 bias. It gives 26 interval
+  logits, 12 wait logits and 8 duration logits.
+- The predicted note is the previous note plus the most likely allowed
+  interval. Intervals that leave the keyboard range are masked out, and so is
+  a 4th note at the same time.
+
+All of this is about 13.8 k parameters (14 KB of block-RAM ROMs). One
+prediction takes about 1,750 clock cycles (17.5 µs), so it is ready long
+before the next 16th note.
+
+**Sampling at a temperature** uses the Gumbel-max trick, which needs no
+exponentials or division:
+
+```
+choice = argmax_k ( logit_k + T * g_k ),    g_k = -ln(-ln(u_k))
+```
+
+`u_k` comes from a xorshift32 generator. `-ln(-ln(u))` is a 256-entry table,
+and T is a multiplier with a shift. At T = 0 this is plain argmax. The
+generator is seeded from a free-running counter at the moment you press
+the jam button, so every jam is different.
+
+**Jam mode** feeds each note the network plays back in as its own next input.
+It is a small autoregressive language model for music, running in a loop in
+hardware. Cold start (jam from silence) begins on C4.
+
+**Training** (`ml/train.py`) uses 3,000 synthetic tonal pieces from
+`ml/corpus.py`: random keys, chord progressions, rhythms, melodies that land
+on chord tones, and several accompaniment styles. The 4 real songs are
+weighted 10×. Training is deterministic: one thread and deterministic
+kernels. After training the script searches for the shift, quantizes,
+evaluates and exports `mem/lm_*.mem` and the test vectors.
+
+## Results
+
+From `ml/results.md`, generated by `make train`.
+
+**Guessing the next note of a song the network never saw**: leave-one-song-out
+evaluation, greedy, int8, graded like the on-screen hit counter.
+
+| held-out song | baseline: most common interval | baseline: repeat last interval | network |
+|---|---|---|---|
+| Ode to Joy | 6.7% | 2.9% | **34.3%** |
+| Twinkle Twinkle | 21.2% | 0.0% | 14.1% |
+| Canon in D | 0.0% | 0.0% | **26.8%** |
+| Frère Jacques | 0.0% | 7.0% | **28.1%** |
+| all | 7.6% | 2.1% | **26.1%** |
+
+On average the network beats both baselines by more than 3×. Twinkle is the
+exception: it repeats every note twice, so "same note again" is a strong
+guess that the network, trained on other material, underuses. With all four
+songs in training, the live hit rate on screen is 34–46%. Wait and duration
+are also predicted: 98.8% and 71.4% on unseen songs.
+
+**Jam mode**: 64 generated notes after each song, averaged over the 4 songs.
+
+| temperature | notes in the song's key | distinct notes | 8-note phrases repeated |
+|---|---|---|---|
+| 0.0 | 86% | 12.5 | 57% |
+| 0.6 | 75% | 18.2 | 2% |
+| 0.9 | 71% | 16.2 | 0% |
+| 1.3 | 62% | 20.5 | 0% |
+
+At 0.0 the network falls into loops. At 0.6–0.9 it stays mostly in key
+without repeating itself. At 1.3 it wanders.
+
+## Verification
+
+Every module has a testbench, and `make test` runs them all with Icarus
+Verilog (about 50 s):
+
+| testbench | what it checks |
+|---|---|
+| `tb_note_lm` | 1,096 predictions, hit counts and sampler outputs **bit-exact** against the Python reference: all temperatures, reseeds, bursts, resets |
+| `tb_sequencer` ×3 | songs plus 48-note jams at temperatures 0.6 / 0.9 / 1.3 (and a cold start): every note and duration matches Python |
+| `tb_voice` | pitch from zero crossings, envelope levels, note length in ticks, release to silence, voice allocation and stealing |
+| `tb_audio_fx` | mix gain, saturation, echo impulse response (delays and decay) |
+| `tb_tick_mode` | tempo ticks, every button in every mode |
+| `tb_debounce` | contact bounce gives exactly one press; glitches give none |
+| `tb_codec` | an I2C slave model receives the 13 codec register writes, all ACKed; a wrong address is reported |
+| `tb_i2s_out` | a codec clock model decodes exactly the samples sent, one tick per frame |
+| `tb_tmds_encoder` | 20,000 words decode back correctly, DC disparity stays bounded, control tokens are right |
+| `tb_video` | sync counts, 640×480 active area, TMDS stream decodes back to the pixels, all 30 text rows, glyph and waveform pixels |
+| `tb_jam_core` | whole system: codec setup, a full song checked against the ROM, the network grading it, hand-over to the AI, 24 AI notes, audio at the codec, video |
+
+The checks were also tested by injecting bugs. Each of the following made its
+testbench fail:
+
+- wrong noise shift: 504 mismatches
+- missing chord mask: 7
+- wrong codec register value
+- I2S without the one-bit delay
+- inverted TMDS balance choice
+
+## Build
+
+Requirements: Python 3 with `numpy` and `torch` (`ml/requirements.txt`),
+Icarus Verilog for simulation, and Vivado for the bitstream (any recent
+version; the script is non-project Tcl).
+
+```bash
+make tables      # font, wavetable, note tables, song ROM  -> mem/
+make train       # train, quantize, export the network     -> mem/lm_*.mem, sim/vectors/, ml/results.md
+make test        # all testbenches
+vivado -mode batch -source scripts/build.tcl   # -> build/fpga_ai_jam.bit + reports
+```
+
+The generated `mem/` files and vectors are committed, so `make test` and the
+Vivado build work without Python.
+
+| | |
+|---|---|
+| board | TUL PYNQ-Z2, xc7z020clg400-1 (programmable logic only) |
+| clocks | 125 MHz in → MMCM → 100 MHz system, 25 MHz pixel, 125 MHz serializer, 12.288 MHz codec MCLK |
+| audio | ADAU1761 configured over I2C, I2S at 48 kHz, codec is clock master |
+| video | DVI over HDMI, 640×480 at 60 Hz, 8×8 font at 2× |
+| resources | *not built yet* (filled in from `build/utilization.rpt`) |
+| timing | *not built yet* (filled in from `build/timing.rpt`) |
+
+**Not yet tested on hardware.** Everything above passes in simulation, but
+some parts can only be proven on the board:
+
+- the codec's direct-MCLK configuration
+- the OSERDES and HDMI output
+- the constraints
+
+## Repository layout
+
+```
+songs/        the four songs (text)
+tools/        gen_tables.py: font, wavetable, note tables, song ROM
+ml/           music.py, corpus.py, lm.py (reference model), train.py, vectors.py, results.md
+mem/          generated $readmemh tables
+rtl/ml/       note_lm.v
+rtl/music/    song_rom, tick_gen, mode_ctrl, sequencer, voice, voices, audio_fx
+rtl/platform/ debounce, i2c_master, codec_init, i2s_out, sync_bus
+rtl/video/    video_timing, screen_text, scope_buffer, tmds_encoder, video_out
+rtl/top/      jam_core (portable), pynq_z2_top (clocks, serializers, I/O)
+sim/          testbenches, codec models, test vectors
+constraints/  pynq_z2.xdc
+scripts/      build.tcl
+```
+
+## Credits
+
+Written from scratch as a solo project. The idea grew out of the music
+player I built for the EE108 course with Grace Ojumu and
+[oliviatzaidel](https://github.com/oliviatzaidel). This project reuses
+no code from that course project or its starter files. It was also inspired
+by Aarav's [fpga-ai-music-synthesizer](https://github.com/AaravWattal/fpga-ai-music-synthesizer).
+
+The songs are traditional or public-domain compositions (Beethoven,
+Pachelbel, and folk tunes), arranged for this project. The font is an
+original 5×7 design.
