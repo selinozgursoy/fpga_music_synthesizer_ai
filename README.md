@@ -13,8 +13,6 @@ No processor, no soft core and no vendor IP blocks are used. The network is
 trained in PyTorch, quantized to int8, and checked to give **bit-identical
 results** to a Python reference model.
 
-![status](https://img.shields.io/badge/simulation-13%2F13%20passing-brightgreen) ![hardware](https://img.shields.io/badge/hardware-not%20yet%20tested-lightgrey)
-
 ## What you see and hear
 
 ```
