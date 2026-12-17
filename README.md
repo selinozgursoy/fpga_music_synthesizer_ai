@@ -218,7 +218,7 @@ scripts/      build.tcl
 
 ## Credits
 
-The idea grew out of the music player I built for the EE108 course at Stanford University.
+The idea grew out of the music player I built for the EE108 (Digital System Design) course at Stanford University.
 This project reuses no code from that course project or its starter files.
 
 The songs are traditional or public-domain compositions (Beethoven,
